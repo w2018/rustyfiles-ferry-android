@@ -17,6 +17,7 @@ import com.ferry.transfer.platform.LinkMonitor
 import com.ferry.transfer.platform.MediaOps
 import com.ferry.transfer.platform.Notifications
 import com.ferry.transfer.platform.PowerGovernor
+import com.ferry.transfer.platform.ShareOps
 import com.ferry.transfer.platform.UpdateManager
 import com.ferry.transfer.service.FerryService
 import kotlinx.coroutines.CoroutineScope
@@ -1324,6 +1325,61 @@ object FerryController {
         init(ctx)
         prefs?.bootStart = on
         _state.update { it.copy(bootStart = on) }
+    }
+
+    // --------------------------------------------------------------------------------------------- 系统分享
+
+    private var shareJob: Job? = null
+
+    /**
+     * 处理其它 App 通过系统分享面板传入的内容：
+     * 文件 / 多文件先把 content:// 复制到私有缓存，文本按原格式存为 TXT，然后进入已配对设备选择面板。
+     */
+    fun handleSystemShare(ctx: Context, uris: List<Uri>, text: String?) {
+        init(ctx)
+        val app = ctx.applicationContext
+        val hasContent = uris.isNotEmpty() || !text.isNullOrBlank()
+        _state.update { it.copy(view = "home", sheet = null) }
+        if (!hasContent) {
+            toast("没有可分享的内容")
+            return
+        }
+        shareJob?.cancel()
+        shareJob = scope.launch {
+            var waited = 0
+            while (!_state.value.serviceOn && prefs?.enabled == true && waited < 4000) {
+                delay(100)
+                waited += 100
+            }
+            if (!_state.value.serviceOn) {
+                toast("请先开启 Ferry 后再分享")
+                return@launch
+            }
+            toast("正在准备分享内容…")
+            val items: List<PickedPath> = if (uris.isNotEmpty()) {
+                withContextIo { ShareOps.copyUris(app, uris) }
+            } else {
+                val saved = withContextIo { MediaOps.saveComposedText(app, text ?: "") }
+                listOfNotNull(saved)
+            }
+            if (items.isEmpty()) {
+                toast("无法读取分享内容")
+                return@launch
+            }
+            val shareItems = items.map { ShareItem(it.path, it.name, it.size) }
+            _state.update { it.copy(view = "home", sheet = SheetState.SharePicker(shareItems)) }
+        }
+    }
+
+    /** 系统分享选择已配对设备后发送：只允许已配对设备，并保留待发送清单确认弹窗。 */
+    fun shareTo(ctx: Context, peerId: String, items: List<ShareItem>) {
+        init(ctx)
+        if (_state.value.trusted.none { it.id == peerId }) {
+            toast("仅支持分享给已配对设备")
+            return
+        }
+        _state.update { it.copy(sheet = null, view = "home") }
+        requestSend(ctx.applicationContext, peerId, items.map { PickedPath(it.path, it.name, it.size) })
     }
 
     // --------------------------------------------------------------------------------------------- 版本更新

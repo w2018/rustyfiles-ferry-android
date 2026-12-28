@@ -127,6 +127,7 @@ fun FerrySheetHost(state: UiState, pick: PickLauncher, onRequestAllFiles: () -> 
                         sheet is SheetState.InboxPicker -> InboxSheet(state, onRequestAllFiles)
                         sheet is SheetState.PhotoQuality -> PhotoQualitySheet(state)
                         sheet is SheetState.ResendPicker -> ResendSheet(sheet, state)
+                        sheet is SheetState.SharePicker -> ShareSheet(sheet, state)
                     }
                 }
             }
@@ -634,6 +635,64 @@ private fun ResendSheet(sheet: SheetState.ResendPicker, state: UiState) {
                 .background(c.card)
                 .border(1.dp, c.border, RoundedCornerShape(14.dp))
                 .clickable { FerryController.resendHistoryTo(ctx, sheet.recordId, d.id) }
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            FerryIconBox("shield", tint = c.accent)
+            Column(Modifier.weight(1f)) {
+                FerryText(d.name, 14.5.sp, c.text, weight = FontWeight.Medium, maxLines = 1)
+                Spacer(Modifier.height(2.dp))
+                FerryText(
+                    "已配对" + if (d.ip.isNotBlank()) " · ${d.ip}" else "",
+                    12.sp, c.text2, maxLines = 1,
+                )
+            }
+            FerryIcon("chevRight", size = 16.dp, tint = c.text3)
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    FerryButton("取消", onClick = { FerryController.closeSheet() }, block = true)
+}
+
+// ------------------------------------------------------------------------------------------- 系统分享：选择已配对设备
+
+@Composable
+private fun ShareSheet(sheet: SheetState.SharePicker, state: UiState) {
+    val c = FerryTheme.colors
+    val ctx = LocalContext.current
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        FerryText("分享到已配对设备", 14.sp, c.text, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        IconCircleButton("x", onClick = { FerryController.closeSheet() }, tint = c.text2, iconSize = 18.dp, modifier = Modifier.size(32.dp))
+    }
+    val total = sheet.items.sumOf { it.size }
+    val summary = if (sheet.items.size == 1) sheet.items.first().name else "${sheet.items.firstOrNull()?.name ?: "文件"} 等 ${sheet.items.size} 项"
+    FerryText("$summary · ${fmtBytes(total)}", 12.5.sp, c.text2, lineHeight = 18.sp, modifier = Modifier.padding(bottom = 10.dp))
+    val devices = state.trusted
+    if (devices.isEmpty()) {
+        FerryCard {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FerryIconBox("link")
+                Column(Modifier.weight(1f)) {
+                    FerryText("暂无已配对设备", 14.5.sp, c.text, weight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    FerryText("系统分享仅支持发送给已配对设备，请先在首页完成配对。", 12.5.sp, c.text2, lineHeight = 18.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        FerryButton("取消", onClick = { FerryController.closeSheet() }, block = true)
+        return
+    }
+    devices.forEach { d ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(c.card)
+                .border(1.dp, c.border, RoundedCornerShape(14.dp))
+                .clickable { FerryController.shareTo(ctx, d.id, sheet.items) }
                 .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),

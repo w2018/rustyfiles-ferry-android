@@ -198,6 +198,13 @@ data class PairingUi(
     val code: String,
 )
 
+/** 系统分享进入后待发送的单个缓存文件。 */
+data class ShareItem(
+    val path: String,
+    val name: String,
+    val size: Long,
+)
+
 sealed interface SheetState {
     data class Peer(val peerId: String) : SheetState
     data class Picker(val mode: PickerMode, val peerId: String) : SheetState
@@ -207,6 +214,9 @@ sealed interface SheetState {
     data object PhotoQuality : SheetState
     /** 历史记录重发：选择已配对设备。 */
     data class ResendPicker(val recordId: String) : SheetState
+
+    /** 系统分享进入：选择已配对设备（仅列出已配对设备）。 */
+    data class SharePicker(val items: List<ShareItem>) : SheetState
 }
 
 /** 文件与文件夹合并后的统一选择器（沿用原来的文件夹浏览器）。 */

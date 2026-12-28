@@ -32,6 +32,7 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     private var pendingPeerId: String? = null
     private var pendingPhotoFile: File? = null
+    private var pendingShareIntent: Intent? = null
 
     /** 无存储权限时的文件夹回退：系统目录选择器，复制到缓存后进入发送前确认。 */
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -112,11 +113,70 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        if (isShareIntent(intent)) pendingShareIntent = intent
     }
 
     override fun onResume() {
         super.onResume()
         FerryController.onAppForeground(this)
+        val share = pendingShareIntent
+        if (share != null) {
+            pendingShareIntent = null
+            dispatchShare(share)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (isShareIntent(intent)) {
+            pendingShareIntent = intent
+            val share = pendingShareIntent
+            pendingShareIntent = null
+            if (share != null) dispatchShare(share)
+        }
+    }
+
+    private fun isShareIntent(i: Intent?): Boolean {
+        val a = i?.action ?: return false
+        return a == Intent.ACTION_SEND || a == Intent.ACTION_SEND_MULTIPLE
+    }
+
+    /** 解析系统分享的文本 / 单文件 / 多文件（含混合类型），交给 Controller 复制到缓存并弹出已配对设备面板。 */
+    private fun dispatchShare(intent: Intent) {
+        val uris = extractShareUris(intent)
+        val text = if (uris.isEmpty()) intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() else null
+        FerryController.handleSystemShare(applicationContext, uris, text)
+    }
+
+    private fun extractShareUris(intent: Intent): List<Uri> {
+        val out = ArrayList<Uri>()
+        val raw = intent.extras?.get(Intent.EXTRA_STREAM)
+        when (raw) {
+            is Uri -> out.add(raw)
+            is String -> runCatching { Uri.parse(raw) }.getOrNull()?.let { out.add(it) }
+            is Iterable<*> -> raw.forEach { item ->
+                when (item) {
+                    is Uri -> out.add(item)
+                    is String -> runCatching { Uri.parse(item) }.getOrNull()?.let { out.add(it) }
+                }
+            }
+            is Array<*> -> raw.forEach { item ->
+                when (item) {
+                    is Uri -> out.add(item)
+                    is String -> runCatching { Uri.parse(item) }.getOrNull()?.let { out.add(it) }
+                }
+            }
+        }
+        if (out.isEmpty()) {
+            val clip = intent.clipData
+            if (clip != null) {
+                for (i in 0 until clip.itemCount) {
+                    clip.getItemAt(i).uri?.let { out.add(it) }
+                }
+            }
+        }
+        return out.distinct()
     }
 
     private fun launchCamera(peerId: String) {
