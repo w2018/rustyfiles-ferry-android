@@ -166,6 +166,25 @@ data class ConfirmUi(
     val transferId: Long = 0L,
 )
 
+/** 版本更新状态：GitHub Releases 检测与 APK 下载进度。 */
+data class UpdateUi(
+    val checking: Boolean = false,
+    val checked: Boolean = false,
+    val currentVersion: String = "",
+    val latestVersion: String = "",
+    val latestName: String = "",
+    val hasUpdate: Boolean = false,
+    val notes: String = "",
+    val assetName: String = "",
+    val assetUrl: String = "",
+    val assetSize: Long = 0L,
+    val error: String? = null,
+    val downloading: Boolean = false,
+    val downloaded: Long = 0L,
+    val downloadedPath: String = "",
+    val downloadError: String? = null,
+)
+
 data class SpeedUi(
     val ok: Boolean,
     val upBps: Long = 0,
@@ -233,6 +252,8 @@ data class UiState(
     val historyFiles: HistoryFilesUi? = null,
     /** 应用私有缓存目录统计。 */
     val cache: CacheStatsUi = CacheStatsUi(),
+    /** 版本更新状态。 */
+    val update: UpdateUi = UpdateUi(),
     /** 本机在局域网中的 IPv4 地址；未联网时为空串。 */
     val ip: String = "",
     val localId: String = "",

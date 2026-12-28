@@ -7,7 +7,9 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.ferry.transfer.data.*
 import com.ferry.transfer.platform.CacheManager
 import com.ferry.transfer.platform.FileOps
@@ -15,6 +17,7 @@ import com.ferry.transfer.platform.LinkMonitor
 import com.ferry.transfer.platform.MediaOps
 import com.ferry.transfer.platform.Notifications
 import com.ferry.transfer.platform.PowerGovernor
+import com.ferry.transfer.platform.UpdateManager
 import com.ferry.transfer.service.FerryService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1321,6 +1324,136 @@ object FerryController {
         init(ctx)
         prefs?.bootStart = on
         _state.update { it.copy(bootStart = on) }
+    }
+
+    // --------------------------------------------------------------------------------------------- 版本更新
+
+    private fun versionNameOf(ctx: Context): String =
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" }.getOrNull() ?: ""
+
+    /** 通过 GitHub Releases API 检测最新版本。 */
+    fun checkUpdate(ctx: Context) {
+        init(ctx)
+        val app = ctx.applicationContext
+        val cur = _state.value.update
+        if (cur.checking || cur.downloading) return
+        val current = versionNameOf(app)
+        _state.update {
+            it.copy(update = it.update.copy(checking = true, checked = false, currentVersion = current, error = null))
+        }
+        scope.launch {
+            val res = runCatching { UpdateManager.fetchLatest() }
+            res.onSuccess { info ->
+                val ver = UpdateManager.normalizeVersion(info.tag)
+                val newer = UpdateManager.isNewer(info.tag, current)
+                _state.update {
+                    it.copy(
+                        update = UpdateUi(
+                            checked = true,
+                            currentVersion = current,
+                            latestVersion = ver,
+                            latestName = info.name,
+                            hasUpdate = newer,
+                            notes = info.notes,
+                            assetName = info.assetName,
+                            assetUrl = info.assetUrl,
+                            assetSize = info.assetSize,
+                            error = if (newer && info.assetUrl.isBlank()) "最新版本未提供 APK 资源" else null,
+                        )
+                    )
+                }
+                toast(if (newer) "发现新版本 v$ver" else "当前已是最新版本")
+            }.onFailure { e ->
+                val msg = e.message ?: "网络错误"
+                _state.update {
+                    it.copy(update = it.update.copy(checking = false, checked = true, error = msg))
+                }
+                toast("检查更新失败：$msg")
+            }
+        }
+    }
+
+    /** 下载最新 Release APK 到应用私有缓存目录，并持续更新进度。 */
+    fun downloadUpdate(ctx: Context) {
+        val app = ctx.applicationContext
+        val u = _state.value.update
+        if (u.downloading || u.assetUrl.isBlank()) return
+        scope.launch {
+            _state.update {
+                it.copy(update = it.update.copy(downloading = true, downloaded = 0L, downloadError = null))
+            }
+            val dir = File(app.cacheDir, "updates").apply { mkdirs() }
+            val safeName = u.assetName.ifBlank { "ferry-update.apk" }.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val target = File(dir, safeName)
+            try {
+                var lastEmit = 0L
+                UpdateManager.download(u.assetUrl, target) { done, total ->
+                    val now = System.currentTimeMillis()
+                    if (now - lastEmit >= 120L || (total > 0 && done >= total)) {
+                        lastEmit = now
+                        _state.update { s ->
+                            s.copy(
+                                update = s.update.copy(
+                                    downloaded = done,
+                                    assetSize = if (total > 0) total else s.update.assetSize,
+                                )
+                            )
+                        }
+                    }
+                }
+                val len = target.length()
+                _state.update {
+                    it.copy(
+                        update = it.update.copy(
+                            downloading = false,
+                            downloaded = len,
+                            assetSize = len.takeIf { v -> v > 0 } ?: it.update.assetSize,
+                            downloadedPath = target.absolutePath,
+                            downloadError = null,
+                        )
+                    )
+                }
+                toast("更新包下载完成")
+            } catch (e: Exception) {
+                val msg = e.message ?: "下载失败"
+                _state.update {
+                    it.copy(update = it.update.copy(downloading = false, downloadError = msg))
+                }
+                toast("下载失败：$msg")
+            }
+        }
+    }
+
+    /** 调起系统安装器安装已下载的 APK；未授权未知来源时先跳转授权页。 */
+    fun installUpdate(ctx: Context) {
+        val app = ctx.applicationContext
+        val path = _state.value.update.downloadedPath
+        val file = if (path.isNotBlank()) File(path) else null
+        if (file == null || !file.isFile) {
+            toast("安装包不存在，请重新下载")
+            return
+        }
+        if (!app.packageManager.canRequestPackageInstalls()) {
+            toast("请允许安装未知应用后重试")
+            runCatching {
+                app.startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }.onFailure { toast("无法打开安装权限设置") }
+            return
+        }
+        val uri = try {
+            FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
+        } catch (_: Throwable) {
+            toast("无法读取安装包")
+            return
+        }
+        val i = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { app.startActivity(i) }.onFailure { toast("无法启动安装器") }
     }
 
     /** SAF 回退：把选中的 content:// 文档复制到缓存后作为普通路径发送。返回复制后的文件列表。 */

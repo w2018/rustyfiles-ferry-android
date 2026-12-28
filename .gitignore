@@ -18,6 +18,10 @@ rust/ferry-core/target/
 /design/
 /docs/
 
+# 签名与密钥（仅本地 / CI Secrets）
+/signing/
+/keystore.properties
+
 # 构建产物与签名文件
 *.apk
 *.aab

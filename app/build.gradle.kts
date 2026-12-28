@@ -1,3 +1,5 @@
+import java.io.File
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -6,9 +8,34 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// 本地从 keystore.properties 读取签名配置；CI 通过环境变量注入 Secrets
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun signingValue(envName: String, propKey: String): String? =
+    System.getenv(envName)?.takeIf { it.isNotBlank() } ?: keystoreProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+
+val releaseKeystore = signingValue("KEYSTORE_FILE", "storeFile")
+val releaseStorePassword = signingValue("KEYSTORE_PASSWORD", "storePassword")
+val releaseKeyAlias = signingValue("KEY_ALIAS", "keyAlias")
+val releaseKeyPassword = signingValue("KEY_PASSWORD", "keyPassword")
+
 android {
     namespace = "com.ferry.transfer"
     compileSdk = 35
+
+    signingConfigs {
+        create("release") {
+            if (releaseKeystore != null) {
+                val f = File(releaseKeystore)
+                storeFile = if (f.isAbsolute) f else rootProject.file(releaseKeystore)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "com.ferry.transfer"
@@ -31,6 +58,7 @@ android {
             }
             isMinifyEnabled = true
             isShrinkResources = true
+            if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

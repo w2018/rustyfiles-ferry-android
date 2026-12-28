@@ -111,6 +111,120 @@ fun AboutScreen(state: UiState) {
             AboutFeature("历史：保留本地路径，可递归浏览并调用系统默认应用打开。")
         }
 
+        // 版本更新
+        val up = state.update
+        SectionTitle("版本更新", modifier = Modifier.padding(top = 14.dp, bottom = 10.dp, start = 2.dp))
+        FerryCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(c.segment),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    FerryIcon("refresh", size = 20.dp, tint = c.text)
+                }
+                Column(Modifier.weight(1f)) {
+                    FerryText("GitHub Releases", 14.5.sp, c.text, weight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    FerryText(
+                        if (version.isNotBlank()) "当前版本 v$version" else "当前版本 —",
+                        12.sp, c.text2,
+                    )
+                }
+                when {
+                    up.checking -> FerryButton("检查中…", onClick = {}, small = true, enabled = false)
+                    up.downloading -> {
+                        val total = up.assetSize
+                        val pct = if (total > 0) ((up.downloaded * 100) / total).toInt().coerceIn(0, 100) else 0
+                        FerryButton("下载中 $pct%", onClick = {}, small = true, enabled = false)
+                    }
+                    else -> FerryButton(
+                        "检查更新",
+                        onClick = { FerryController.checkUpdate(ctx) },
+                        small = true,
+                        leadingIcon = "refresh",
+                        iconSize = 13.dp,
+                    )
+                }
+            }
+
+            if (up.downloading) {
+                Spacer(Modifier.height(12.dp))
+                val total = up.assetSize
+                val frac = if (total > 0) (up.downloaded.toFloat() / total).coerceIn(0f, 1f) else 0f
+                val pct = (frac * 100).toInt()
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(c.segment),
+                ) {
+                    if (frac > 0f) {
+                        Box(Modifier.fillMaxWidth(frac).height(6.dp).background(c.accent))
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                FerryText(
+                    "下载中 $pct% · ${fmtBytes(up.downloaded)} / ${if (total > 0) fmtBytes(total) else "—"}",
+                    12.sp, c.text2,
+                )
+            } else if (up.downloadedPath.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                FerryText("新版本 v${up.latestVersion} · ${up.assetName}", 13.sp, c.text, weight = FontWeight.Medium)
+                Spacer(Modifier.height(3.dp))
+                FerryText("已下载 ${fmtBytes(up.downloaded)}", 12.sp, c.text2)
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FerryButton(
+                        "安装更新",
+                        onClick = { FerryController.installUpdate(ctx) },
+                        style = BtnStyle.Primary,
+                        leadingIcon = "download",
+                        iconSize = 14.dp,
+                        block = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    FerryButton(
+                        "重新下载",
+                        onClick = { FerryController.downloadUpdate(ctx) },
+                        block = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            } else if (up.hasUpdate && up.assetUrl.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                FerryText(
+                    "发现新版本 v${up.latestVersion} · ${fmtBytes(up.assetSize)}",
+                    13.sp, c.accent, weight = FontWeight.SemiBold,
+                )
+                if (up.notes.isNotBlank()) {
+                    Spacer(Modifier.height(5.dp))
+                    FerryText(up.notes, 12.sp, c.text2, lineHeight = 18.sp, maxLines = 8)
+                }
+                Spacer(Modifier.height(10.dp))
+                FerryButton(
+                    "下载更新",
+                    onClick = { FerryController.downloadUpdate(ctx) },
+                    style = BtnStyle.Primary,
+                    leadingIcon = "download",
+                    iconSize = 14.dp,
+                    block = true,
+                )
+            } else if (up.error != null) {
+                Spacer(Modifier.height(10.dp))
+                FerryText("检查失败：${up.error}", 12.sp, c.danger, lineHeight = 18.sp)
+            } else if (up.checked) {
+                Spacer(Modifier.height(10.dp))
+                FerryText(
+                    if (up.latestVersion.isNotBlank()) "已是最新版本（v${up.latestVersion}）" else "已是最新版本",
+                    12.sp, c.text2,
+                )
+            } else {
+                Spacer(Modifier.height(8.dp))
+                FerryText("通过 GitHub Releases 检查版本并下载 APK。", 12.sp, c.text3)
+            }
+            if (up.downloadError != null && !up.downloading) {
+                Spacer(Modifier.height(6.dp))
+                FerryText("下载失败：${up.downloadError}", 12.sp, c.danger, lineHeight = 18.sp)
+            }
+        }
+
         // 开源地址
         SectionTitle("开源地址", modifier = Modifier.padding(top = 14.dp, bottom = 10.dp, start = 2.dp))
         FerryCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {

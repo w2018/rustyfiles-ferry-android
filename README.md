@@ -15,6 +15,7 @@ Ferry 文件传输功能的 Android 客户端，从 rustyfiles PC 端 Ferry 模�
 - 历史记录：上传 / 下载 Tab、日期倒序、查看文件、重发、删除记录可同时删除本地文件
 - 测速：上行 / 下行吞吐、RTT、带宽估算，弹窗展示
 - 缓存管理：私有缓存统计与清理
+- 版本更新：GitHub Releases API 检测新版本、APK 下载与进度显示、调起系统安装器
 - 后台：`connectedDevice` 前台服务、`START_STICKY`；仅传输中持有 CPU / Wi-Fi 锁；电池白名单跳转、开机自启开关
 
 ## 技术栈
@@ -70,7 +71,9 @@ ferry-android/
    ./gradlew :app:assembleRelease
    ```
 
-   产物：`app/build/outputs/apk/release/`
+   产物：`app/build/outputs/apk/release/app-release.apk`
+
+   本地签名配置放在根目录 `keystore.properties`（已忽略）：`storeFile / storePassword / keyAlias / keyPassword`。CI 使用同名环境变量 `KEYSTORE_FILE / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD` 与 Secrets `KEYSTORE_BASE64`。
 
 ### 重新编译 Rust 核心
 
@@ -103,6 +106,7 @@ cargo test
 | `READ_MEDIA_IMAGES`、`READ_MEDIA_VIDEO` | 读取图片 / 视频 |
 | `RECEIVE_BOOT_COMPLETED` | 开机自启 |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | 跳转电池优化白名单设置 |
+| `REQUEST_INSTALL_PACKAGES` | 安装下载的更新 APK |
 
 ## 数据
 
