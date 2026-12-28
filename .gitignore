@@ -1,0 +1,33 @@
+# Gradle / Android Studio
+.gradle/
+.kotlin/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+.cxx/
+.externalNativeBuild/
+captures/
+
+# Rust
+rust/ferry-core/target/
+**/target/
+
+# 仅保留在本地，不纳入 git
+/design/
+/docs/
+
+# 构建产物与签名文件
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.keystore
+*.jks
+*.hprof
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ferry 传输</string>
+    <color name="ferry_bg">#F7F7F5</color>
+    <color name="ferry_icon_bg">#0E6F6B</color>
+</resources>
