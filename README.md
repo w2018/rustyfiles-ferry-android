@@ -4,7 +4,7 @@ Ferry 文件传输功能的 Android 客户端，从 rustyfiles PC 端 Ferry 模�
 
 - 局域网 mDNS 发现，QUIC + TLS 1.3 双向认证点对点传输
 - 包名 `com.ferry.transfer`，minSdk 26，targetSdk 35
-- 版本 `0.1.0`（versionCode 1）
+- 版本 `0.1.1`（versionCode 2）
 
 ## 功能
 
