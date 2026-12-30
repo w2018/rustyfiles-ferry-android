@@ -34,6 +34,7 @@ class FerryService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        PowerGovernor.init(this)
         Notifications.ensureChannels(this)
         collectJob = scope.launch {
             FerryController.state.collect { s -> onState(s) }

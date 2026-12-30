@@ -35,6 +35,7 @@ object NativeBridge {
     external fun nativePort(): Int
     external fun nativeVisibility(): String
     external fun nativeSetVisibility(v: String)
+    external fun nativeSetBrowsing(on: Boolean)
     external fun nativeRefresh()
     external fun nativeTrustedJson(): String
     external fun nativeSend(peerId: String, pathsJson: String): String

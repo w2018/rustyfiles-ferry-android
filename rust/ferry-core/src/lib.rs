@@ -307,6 +307,15 @@ impl Nearby {
         }
     }
 
+    /// 亮屏时恢复 mDNS browse；熄屏/后台时停止 browse，仅保留广播并以 120 秒周期重发。
+    pub fn set_browsing(&self, on: bool) {
+        if let Some(d) = self.inner.discovery.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+            && let Err(e) = d.set_browsing(on, Arc::downgrade(&self.inner))
+        {
+            log::warn!("nearby: cannot change browsing: {e:#}");
+        }
+    }
+
     /// Looks for the devices again now and announces this one again: the list starts over and fills as they answer (for a device
     /// that came up and was missed). Discovery otherwise runs all the time; nothing to do without it.
     pub fn refresh(&self) {
@@ -679,14 +688,22 @@ impl Inner {
             return;
         }
         let trusted = self.trust.lock().unwrap_or_else(|e| e.into_inner()).is_trusted_id(&seen.id);
-        {
+        let changed = {
             let mut peers = self.peers.lock().unwrap_or_else(|e| e.into_inner());
             if !trusted && peers.len() >= MAX_PEERS && !peers.contains_key(&seen.id) {
                 return;
             }
-            peers.insert(seen.id.clone(), seen);
+            // mDNS 会周期性重复解析同一设备；内容没变时不回调 peers_changed，避免后台 JNI/状态流无意义唤醒
+            if peers.get(&seen.id) == Some(&seen) {
+                false
+            } else {
+                peers.insert(seen.id.clone(), seen);
+                true
+            }
+        };
+        if changed {
+            self.notify_peers();
         }
-        self.notify_peers();
     }
 
     pub(crate) fn peer_gone(&self, id: &str) {

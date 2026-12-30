@@ -347,6 +347,13 @@ pub extern "system" fn Java_com_ferry_transfer_core_NativeBridge_nativeSetVisibi
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ferry_transfer_core_NativeBridge_nativeSetBrowsing(_env: JNIEnv, _this: JObject, on: jboolean) {
+    if let Some(n) = nearby() {
+        n.set_browsing(on != 0);
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_ferry_transfer_core_NativeBridge_nativeRefresh(_env: JNIEnv, _this: JObject) {
     if let Some(n) = nearby() {
         n.refresh();

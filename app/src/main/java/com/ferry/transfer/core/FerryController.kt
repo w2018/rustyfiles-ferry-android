@@ -95,9 +95,33 @@ object FerryController {
         }
         // 首页显示的本机局域网 IP：网络变化时由系统回调被动刷新，不再定时轮询唤醒 CPU
         registerIpMonitor(app)
+        PowerGovernor.init(app)
+        PowerGovernor.setInteractiveListener { on ->
+            if (on) {
+                PowerGovernor.requestDiscoveryWindow(app)
+                scope.launch {
+                    if (started) {
+                        runCatching { NativeBridge.nativeSetBrowsing(true) }
+                        runCatching { NativeBridge.nativeRefresh() }
+                    }
+                }
+                LinkMonitor.refresh(app) { kind, mbps ->
+                    scope.launch {
+                        if (started) runCatching { NativeBridge.nativeSetLink(kind, mbps) }
+                    }
+                }
+            } else {
+                // 熄屏后停止 mDNS browse，仅保留已注册广播 + QUIC 单播监听
+                scope.launch {
+                    if (started) runCatching { NativeBridge.nativeSetBrowsing(false) }
+                }
+            }
+        }
     }
 
     private var ipMonitorRegistered = false
+
+    private var lastTransportKey = -1
 
     private fun registerIpMonitor(ctx: Context) {
         if (ipMonitorRegistered) return
@@ -105,9 +129,21 @@ object FerryController {
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = refreshLanIp()
 
-            override fun onLost(network: Network) = refreshLanIp()
+            override fun onLost(network: Network) {
+                lastTransportKey = -1
+                refreshLanIp()
+            }
 
-            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = refreshLanIp()
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                // 只在链路类型变化时刷新，避免 Wi-Fi 速率波动触发无意义的接口查询
+                val key = (if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) 1 else 0) or
+                    (if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) 2 else 0) or
+                    (if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) 4 else 0)
+                if (key != lastTransportKey) {
+                    lastTransportKey = key
+                    refreshLanIp()
+                }
+            }
         }
         try {
             cm.registerDefaultNetworkCallback(cb)
@@ -156,6 +192,8 @@ object FerryController {
         refreshCacheStats(ctx)
         val p = prefs ?: return
         val app = ctx.applicationContext
+        // 回到前台时开启短时发现窗口，重新接收局域网组播（灭屏期间不持有组播锁）
+        PowerGovernor.requestDiscoveryWindow(app)
         val storageOk = FileOps.storagePermissionGranted()
         val configured = p.inbox
         val effInbox = FileOps.resolveInbox(app, configured)
@@ -231,6 +269,8 @@ object FerryController {
                 else -> "trusted"
             }
             NativeBridge.nativeSetVisibility(vis)
+            // 熄屏启动/重启核心时立即暂停 browse，仅保留广播与单播监听
+            runCatching { NativeBridge.nativeSetBrowsing(PowerGovernor.isInteractive()) }
             val trusted = parsePeers(runCatching { NativeBridge.nativeTrustedJson() }.getOrDefault("[]"))
             trusted.forEach { knownNames[it.id] = it.name }
             val storageOk = FileOps.storagePermissionGranted()
@@ -294,6 +334,7 @@ object FerryController {
         }
         p.enabled = on
         if (on) {
+            appCtx?.let { PowerGovernor.requestDiscoveryWindow(it) }
             val vis = if (_state.value.visibility == "off") "trusted" else _state.value.visibility
             _state.update { it.copy(serviceOn = true, visibility = vis) }
             ensureService(app)
@@ -879,6 +920,7 @@ object FerryController {
         scope.launch {
             runCatching { NativeBridge.nativeRefresh() }
         }
+        appCtx?.let { PowerGovernor.requestDiscoveryWindow(it) }
         toast("正在重新查找设备…")
         scope.launch {
             delay(1100)
@@ -893,6 +935,7 @@ object FerryController {
             return
         }
         if (v == "everyone") {
+            appCtx?.let { PowerGovernor.requestDiscoveryWindow(it) }
             val until = System.currentTimeMillis() + 10 * 60 * 1000L
             _state.update { it.copy(visibility = "everyone", everyoneUntil = until, sheet = null) }
             prefs?.visibility = "trusted"
@@ -1182,6 +1225,7 @@ object FerryController {
             return
         }
         val pathsJson = JSONArray().apply { p.paths.forEach { put(it) } }.toString()
+        appCtx?.let { PowerGovernor.requestDiscoveryWindow(it) }
         _state.update { it.copy(sheet = null, view = "home") }
         toast("已开始发送到 ${p.peerName}")
         scope.launch {
