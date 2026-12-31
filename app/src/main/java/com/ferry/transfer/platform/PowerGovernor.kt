@@ -41,6 +41,7 @@ object PowerGovernor {
     private var serviceRunning = false
     private var multicastWanted = false
     private var transferActive = false
+    private var appForeground = false
 
     private var interactiveListener: ((Boolean) -> Unit)? = null
 
@@ -102,6 +103,21 @@ object PowerGovernor {
 
     fun isInteractive(): Boolean = synchronized(this) { screenOn }
 
+    fun isAppForeground(): Boolean = synchronized(this) { appForeground }
+
+    /** 应用界面可见性：退到后台时立即释放组播锁并结束发现窗口（即使屏幕仍亮着）。 */
+    fun setAppForeground(foreground: Boolean) {
+        synchronized(this) {
+            if (appForeground == foreground) return
+            appForeground = foreground
+            if (!foreground) {
+                discoveryUntil = 0L
+                handler.removeCallbacks(expireRunnable)
+            }
+            syncLocked()
+        }
+    }
+
     fun setInteractiveListener(listener: ((Boolean) -> Unit)?) {
         interactiveListener = listener
     }
@@ -120,8 +136,10 @@ object PowerGovernor {
         val app = appCtx ?: return
         val now = SystemClock.elapsedRealtime()
         val inWindow = now < discoveryUntil
-        // 组播锁：服务运行且需要被发现时，仅在亮屏 / 发现窗口 / 活跃传输期间持有
-        val wantMulticast = serviceRunning && multicastWanted && (screenOn || inWindow || transferActive)
+        // 组播锁：服务运行且需要被发现时，仅在「应用前台可见且亮屏」/ 发现窗口 / 活跃传输期间持有；
+        // 应用退到后台或熄屏都立即释放，避免 Wi-Fi 芯片持续接收局域网组播造成待机耗电与系统「阻止系统休眠」告警
+        val wantMulticast = serviceRunning && multicastWanted &&
+            ((appForeground && screenOn) || inWindow || transferActive)
         if (wantMulticast) acquireMulticast(app) else releaseMulticast()
         // CPU / Wi-Fi 锁：只有活跃传输期间才持有，避免空闲时阻止系统休眠
         if (serviceRunning && transferActive) {

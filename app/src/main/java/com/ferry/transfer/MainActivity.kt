@@ -116,6 +116,11 @@ class MainActivity : ComponentActivity() {
         if (isShareIntent(intent)) pendingShareIntent = intent
     }
 
+    override fun onStop() {
+        super.onStop()
+        FerryController.onAppBackground(this)
+    }
+
     override fun onResume() {
         super.onResume()
         FerryController.onAppForeground(this)

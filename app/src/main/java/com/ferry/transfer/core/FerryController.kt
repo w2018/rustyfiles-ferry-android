@@ -98,16 +98,18 @@ object FerryController {
         PowerGovernor.init(app)
         PowerGovernor.setInteractiveListener { on ->
             if (on) {
-                PowerGovernor.requestDiscoveryWindow(app)
-                scope.launch {
-                    if (started) {
-                        runCatching { NativeBridge.nativeSetBrowsing(true) }
-                        runCatching { NativeBridge.nativeRefresh() }
-                    }
-                }
-                LinkMonitor.refresh(app) { kind, mbps ->
+                if (PowerGovernor.isAppForeground()) {
+                    PowerGovernor.requestDiscoveryWindow(app)
                     scope.launch {
-                        if (started) runCatching { NativeBridge.nativeSetLink(kind, mbps) }
+                        if (started) {
+                            runCatching { NativeBridge.nativeSetBrowsing(true) }
+                            runCatching { NativeBridge.nativeRefresh() }
+                        }
+                    }
+                    LinkMonitor.refresh(app) { kind, mbps ->
+                        scope.launch {
+                            if (started) runCatching { NativeBridge.nativeSetLink(kind, mbps) }
+                        }
                     }
                 }
             } else {
@@ -192,8 +194,15 @@ object FerryController {
         refreshCacheStats(ctx)
         val p = prefs ?: return
         val app = ctx.applicationContext
-        // 回到前台时开启短时发现窗口，重新接收局域网组播（灭屏期间不持有组播锁）
+        // 应用回到前台：开启前台状态与短时发现窗口，重新接收局域网组播
+        PowerGovernor.setAppForeground(true)
         PowerGovernor.requestDiscoveryWindow(app)
+        scope.launch {
+            if (started) {
+                runCatching { NativeBridge.nativeSetBrowsing(PowerGovernor.isInteractive()) }
+                if (PowerGovernor.isInteractive()) runCatching { NativeBridge.nativeRefresh() }
+            }
+        }
         val storageOk = FileOps.storagePermissionGranted()
         val configured = p.inbox
         val effInbox = FileOps.resolveInbox(app, configured)
@@ -215,6 +224,15 @@ object FerryController {
             if (changed) {
                 scope.launch { startNativeInternal(app) }
             }
+        }
+    }
+
+    /** Activity 退到后台（可能仍亮屏）：立即释放组播锁并暂停 mDNS browse，仅保留 120 秒空闲广播与 QUIC 单播监听。 */
+    fun onAppBackground(ctx: Context) {
+        val app = ctx.applicationContext
+        PowerGovernor.setAppForeground(false)
+        scope.launch {
+            if (started) runCatching { NativeBridge.nativeSetBrowsing(false) }
         }
     }
 
@@ -269,8 +287,8 @@ object FerryController {
                 else -> "trusted"
             }
             NativeBridge.nativeSetVisibility(vis)
-            // 熄屏启动/重启核心时立即暂停 browse，仅保留广播与单播监听
-            runCatching { NativeBridge.nativeSetBrowsing(PowerGovernor.isInteractive()) }
+            // 仅应用前台可见且亮屏时保持 browse；后台/熄屏立即暂停 browse，保留广播与单播监听
+            runCatching { NativeBridge.nativeSetBrowsing(PowerGovernor.isInteractive() && PowerGovernor.isAppForeground()) }
             val trusted = parsePeers(runCatching { NativeBridge.nativeTrustedJson() }.getOrDefault("[]"))
             trusted.forEach { knownNames[it.id] = it.name }
             val storageOk = FileOps.storagePermissionGranted()
